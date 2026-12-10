@@ -815,7 +815,6 @@ function renderDashboard() {
     return `
         <div class="view dashboard-view">
             <div class="dashboard-header">
-                <h1>Olá, ${nxEsc(state.userName || 'Usuário')}</h1>
                 <div class="user-profile" onclick="navigate('configuracoes')">
                     ${renderAvatar('normal')}
                     <span>${nxEsc(state.userFullName || 'Usuário')}</span>
