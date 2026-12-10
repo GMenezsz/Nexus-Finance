@@ -156,7 +156,14 @@ function aplicarSessao(s) {
     state.user = s.usuario; state.userFullName = s.nome || s.usuario;
     state.userName = (state.userFullName || '').split(' ')[0]; state.userFoto = s.foto || '';
 }
-function salvarSessao() { localStorage.setItem(SESSION_KEY, JSON.stringify({ usuario: state.user, nome: state.userFullName, foto: state.userFoto })); }
+function salvarSessao() {
+    const base = { usuario: state.user, nome: state.userFullName };
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify({ ...base, foto: state.userFoto })); }
+    catch (e) {
+        // foto em HD pode estourar o limite do armazenamento local: guarda a sessão sem ela
+        try { localStorage.setItem(SESSION_KEY, JSON.stringify(base)); } catch (e2) { }
+    }
+}
 function doLogout() {
     localStorage.removeItem(SESSION_KEY);
     Object.assign(state, { user: null, userName: '', userFullName: '', userFoto: '', transactions: [], metas: [] });
@@ -360,6 +367,144 @@ async function toggleCofrinho(el) {
     } catch (e) { el.classList.remove('loading'); showToast(e.message, 'error'); }
 }
 
+// ============================================================================
+//  CORTADOR DE FOTO (ajuste ao vivo ao enviar imagem — perfil e veículo)
+//  Uso:  const r = await abrirCortador(arquivo, { aspect: 1, largura: 1024, circular: true });
+//        r === null  -> a pessoa cancelou
+//        r.dataUrl   -> JPEG em base64 (alta qualidade)      r.blob -> o mesmo como arquivo
+// ============================================================================
+function abrirCortador(file, opts) {
+    opts = Object.assign({
+        aspect: 1,            // largura / altura do recorte (1 = quadrado, 4/3 = foto de veículo)
+        largura: 1024,        // largura máxima da imagem final, em pixels
+        qualidade: 0.92,      // qualidade do JPEG
+        circular: false,      // true = mostra a máscara redonda (foto de perfil)
+        titulo: 'Ajustar foto'
+    }, opts || {});
+
+    return new Promise(function (resolve) {
+        if (!file || !/^image\//.test(file.type)) { resolve(null); return; }
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onerror = function () { URL.revokeObjectURL(url); showToast('Arquivo de imagem inválido.', 'error'); resolve(null); };
+        img.onload = montar;
+        img.src = url;
+
+        function montar() {
+            const iw = img.naturalWidth, ih = img.naturalHeight;
+            let W = Math.min(360, window.innerWidth - 72);
+            let H = Math.round(W / opts.aspect);
+            const maxH = Math.round(window.innerHeight * 0.55);
+            if (H > maxH) { H = maxH; W = Math.round(H * opts.aspect); }
+
+            const min = Math.max(W / iw, H / ih);   // escala mínima: a imagem sempre cobre o quadro
+            let zoom = 1, s = min, x = (W - iw * s) / 2, y = (H - ih * s) / 2;
+
+            const ov = document.createElement('div');
+            ov.className = 'crop-overlay';
+            ov.innerHTML =
+                '<div class="crop-box" role="dialog" aria-modal="true">' +
+                '<h3></h3>' +
+                '<div class="crop-stage' + (opts.circular ? ' circular' : '') + '" style="width:' + W + 'px;height:' + H + 'px"></div>' +
+                '<div class="crop-controls"><span>−</span><input type="range" min="1" max="4" step="0.01" value="1" aria-label="Zoom"><span>+</span></div>' +
+                '<p class="crop-hint">Arraste para mover e use o controle para dar zoom</p>' +
+                '<div class="crop-actions"><button type="button" class="btn-secondary" data-a="cancel">Cancelar</button>' +
+                '<button type="button" class="btn-primary" data-a="ok">Usar foto</button></div></div>';
+            ov.querySelector('h3').textContent = opts.titulo;
+            const stage = ov.querySelector('.crop-stage');
+            const slider = ov.querySelector('input[type=range]');
+            img.draggable = false;
+            stage.appendChild(img);
+            document.body.appendChild(ov);
+
+            function clamp() {
+                x = Math.min(0, Math.max(W - iw * s, x));
+                y = Math.min(0, Math.max(H - ih * s, y));
+            }
+            function desenhar() {
+                clamp();
+                img.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + s + ')';
+            }
+            function aplicarZoom(z, cx, cy) {
+                z = Math.min(4, Math.max(1, z));
+                const ns = min * z;
+                const px = (cx - x) / s, py = (cy - y) / s;   // ponto da imagem sob o foco do zoom
+                s = ns; zoom = z;
+                x = cx - px * s; y = cy - py * s;
+                slider.value = z;
+                desenhar();
+            }
+            desenhar();
+
+            slider.addEventListener('input', function () { aplicarZoom(parseFloat(slider.value), W / 2, H / 2); });
+            stage.addEventListener('wheel', function (e) {
+                e.preventDefault();
+                const r = stage.getBoundingClientRect();
+                aplicarZoom(zoom * (e.deltaY < 0 ? 1.08 : 0.92), e.clientX - r.left, e.clientY - r.top);
+            }, { passive: false });
+
+            // arrastar (1 dedo) e pinça (2 dedos)
+            const ptrs = new Map(); let ultDist = 0;
+            stage.addEventListener('pointerdown', function (e) {
+                stage.setPointerCapture(e.pointerId);
+                ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                ultDist = 0;
+            });
+            stage.addEventListener('pointermove', function (e) {
+                const p = ptrs.get(e.pointerId);
+                if (!p) return;
+                if (ptrs.size === 1) {
+                    x += e.clientX - p.x; y += e.clientY - p.y;
+                    p.x = e.clientX; p.y = e.clientY;
+                    desenhar();
+                } else if (ptrs.size === 2) {
+                    p.x = e.clientX; p.y = e.clientY;
+                    const a = Array.from(ptrs.values());
+                    const d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+                    if (ultDist) {
+                        const r = stage.getBoundingClientRect();
+                        aplicarZoom(zoom * (d / ultDist), (a[0].x + a[1].x) / 2 - r.left, (a[0].y + a[1].y) / 2 - r.top);
+                    }
+                    ultDist = d;
+                }
+            });
+            function soltar(e) { ptrs.delete(e.pointerId); ultDist = 0; }
+            stage.addEventListener('pointerup', soltar);
+            stage.addEventListener('pointercancel', soltar);
+
+            function fechar(res) {
+                document.removeEventListener('keydown', tecla);
+                ov.remove();
+                URL.revokeObjectURL(url);
+                resolve(res);
+            }
+            function tecla(e) { if (e.key === 'Escape') fechar(null); }
+            document.addEventListener('keydown', tecla);
+
+            ov.addEventListener('click', function (e) {
+                if (e.target === ov || e.target.dataset.a === 'cancel') fechar(null);
+                else if (e.target.dataset.a === 'ok') exportar();
+            });
+
+            function exportar() {
+                // o recorte sai direto da imagem ORIGINAL (nunca da versão reduzida da tela) = HD
+                const sx = -x / s, sy = -y / s, sw = W / s, sh = H / s;
+                const cw = Math.min(opts.largura, Math.round(sw));   // não estica além do que a foto realmente tem
+                const ch = Math.round(cw / opts.aspect);
+                const c = document.createElement('canvas');
+                c.width = cw; c.height = ch;
+                const g = c.getContext('2d');
+                g.fillStyle = '#fff'; g.fillRect(0, 0, cw, ch);   // PNG transparente vira fundo branco
+                g.imageSmoothingEnabled = true;
+                g.imageSmoothingQuality = 'high';
+                g.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+                const dataUrl = c.toDataURL('image/jpeg', opts.qualidade);
+                c.toBlob(function (blob) { fechar({ dataUrl: dataUrl, blob: blob, largura: cw, altura: ch }); }, 'image/jpeg', opts.qualidade);
+            }
+        }
+    });
+}
+
 // ---------- conta / perfil ----------
 function toggleAcoesConta() {
     document.getElementById('acoes-conta-body')?.classList.toggle('open');
@@ -373,23 +518,6 @@ function openPhotoLightbox() {
     const o = document.createElement('div'); o.className = 'photo-lightbox-overlay'; o.id = 'lightbox-ativo';
     o.innerHTML = `<button class="photo-lightbox-close" aria-label="Fechar">✕</button><img src="${state.userFoto}" alt="Foto de perfil">`;
     o.onclick = () => o.remove(); document.body.appendChild(o);
-}
-function reduzirImagem(file, max) {
-    return new Promise((ok, erro) => {
-        const fr = new FileReader();
-        fr.onerror = () => erro(new Error('Não consegui ler a imagem.'));
-        fr.onload = () => {
-            const img = new Image();
-            img.onerror = () => erro(new Error('Arquivo de imagem inválido.'));
-            img.onload = () => {
-                const k = Math.min(1, max / Math.max(img.width, img.height));
-                const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-                c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', 0.85));
-            };
-            img.src = fr.result;
-        };
-        fr.readAsDataURL(file);
-    });
 }
 async function salvarFoto(foto) {
     await api('/atualizar_foto', { method: 'PUT', body: { usuario: state.user, foto } });
@@ -490,10 +618,17 @@ document.addEventListener('click', e => {
     }
     if (e.target.closest('#forgot-back-link')) { e.preventDefault(); mostrarAbaLogin('login'); }
 });
+// Foto de perfil: abre o cortador ao vivo e salva em HD (até 1024 px)
 document.addEventListener('change', async e => {
     if (e.target.id !== 'foto-input') return;
     const f = e.target.files[0]; if (!f) return;
-    try { await salvarFoto(await reduzirImagem(f, 300)); showToast('Foto atualizada.', 'success'); } catch (er) { showToast(er.message, 'error'); }
+    e.target.value = '';   // permite escolher a mesma foto de novo
+    try {
+        const r = await abrirCortador(f, { aspect: 1, largura: 1024, qualidade: 0.92, circular: true, titulo: 'Ajustar foto de perfil' });
+        if (!r) return;
+        await salvarFoto(r.dataUrl);
+        showToast('Foto atualizada.', 'success');
+    } catch (er) { showToast(er.message, 'error'); }
 });
 
 // ---------- instalar app (PWA) ----------
@@ -1183,7 +1318,7 @@ function renderVeiculo() {
                 <section class="card">
                     <div class="vei-head">
                         ${c.foto_url ? `<button type="button" class="vei-foto-grande" onclick="veiAmpliarFoto()" aria-label="Ampliar foto do veículo">
-                            <img src="${veiFoto(c)}" alt="Foto de ${veiEsc(c.exibicao)}"><span class="vei-zoom" aria-hidden="true">⤢</span>
+                            <img src="${veiFoto(c)}" alt="Foto de ${veiEsc(c.exibicao)}">
                         </button>` : ''}
                         <div class="vei-head-info">
                             <h3>${veiEsc(c.exibicao)}</h3>
@@ -1271,31 +1406,17 @@ function veiCriar() {
 function veiExcluirCarro() {
     if (confirm('Excluir este veículo e todos os gastos dele?')) veiAcao(() => veiFetch('/carros/' + VEI.sel, { method: 'DELETE' }));
 }
-// Reduz a foto para no máximo Full HD (1920 px no lado maior) antes de enviar:
-// fica nítida na tela cheia, sobe rápido e nunca estoura o limite de 5 MB da API.
-function veiPrepararFoto(file, max = 1920) {
-    return new Promise((ok, erro) => {
-        const url = URL.createObjectURL(file);
-        const img = new Image();
-        img.onerror = () => { URL.revokeObjectURL(url); erro(new Error('Arquivo de imagem inválido.')); };
-        img.onload = () => {
-            URL.revokeObjectURL(url);
-            const k = Math.min(1, max / Math.max(img.width, img.height));
-            const c = document.createElement('canvas');
-            c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-            const ctx = c.getContext('2d');
-            ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);   // PNG com fundo transparente vira fundo branco
-            ctx.drawImage(img, 0, 0, c.width, c.height);
-            c.toBlob(b => b ? ok(b) : erro(new Error('Não consegui processar a foto.')), 'image/jpeg', 0.92);
-        };
-        img.src = url;
-    });
-}
-function veiEnviarFoto(inp) {
+// Foto do veículo: abre o cortador ao vivo (proporção 4:3, até 1600 px) e envia em HD.
+async function veiEnviarFoto(inp) {
     const f = inp.files[0]; if (!f) return;
+    inp.value = '';   // permite escolher a mesma foto de novo
+    let r;
+    try { r = await abrirCortador(f, { aspect: 4 / 3, largura: 1600, qualidade: 0.92, titulo: 'Ajustar foto do veículo' }); }
+    catch (e) { veiMsg(e.message); return; }
+    if (!r) return;   // cancelou
     veiAcao(async () => {
         const fd = new FormData();
-        fd.append('arquivo', await veiPrepararFoto(f), 'foto.jpg');
+        fd.append('arquivo', r.blob, 'foto.jpg');
         await veiFetch(`/carros/${VEI.sel}/foto`, { method: 'POST', body: fd });
     });
 }
