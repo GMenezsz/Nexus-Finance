@@ -1037,13 +1037,17 @@ input[type="checkbox"] { accent-color: var(--petrol); width: 17px; height: 17px;
     .nav-list li.nav-end { margin: auto 0 0; padding: 12px 0 0; border-left: none; border-top: 1px solid rgba(255,255,255,0.14); }
 }
 
+/* ========================================
+   VEÍCULOS — lista, cabeçalho com foto grande e ampliação em tela cheia
+   ======================================== */
 .vei-grid { display: grid; grid-template-columns: 320px 1fr; gap: 20px; align-items: start; }
 .vei-side { display: grid; gap: 20px; }
 .vei-cars { display: grid; gap: 8px; margin-bottom: 16px; }
 .vei-car { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1.5px solid var(--border-color); border-radius: 12px; background: var(--bg-card); color: var(--text-primary); cursor: pointer; text-align: left; font: inherit; width: 100%; }
 .vei-car.on { border-color: var(--petrol); background: var(--petrol-tint); }
 [data-theme="dark"] .vei-car.on { background: var(--bg-input); }
-.vei-car img, .vei-car .vei-ph { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; background: var(--bg-input); flex-shrink: 0; display: grid; place-items: center; font-weight: 700; color: var(--petrol); }
+/* miniaturas da lista "Meus veículos" */
+.vei-car img, .vei-car .vei-ph { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; background: var(--bg-input); flex-shrink: 0; display: grid; place-items: center; font-weight: 700; color: var(--petrol); }
 .vei-car small { display: block; color: var(--text-muted); }
 .vei-media { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 14px 0; }
 .vei-media .fact { background: var(--bg-input); border-radius: 12px; padding: 12px; }
@@ -1054,12 +1058,72 @@ input[type="checkbox"] { accent-color: var(--petrol); width: 17px; height: 17px;
 .vei-row small { color: var(--text-muted); display: block; }
 .vei-row .out { color: var(--color-danger); font-weight: 700; font-variant-numeric: tabular-nums; }
 .vei-link { background: none; border: none; color: var(--color-danger); cursor: pointer; font: inherit; font-size: 0.85rem; }
-.vei-head { display: flex; gap: 16px; align-items: center; }
-.vei-head img { width: 84px; height: 84px; border-radius: 14px; object-fit: cover; }
 .vei-msg { color: var(--color-danger); font-size: 0.86rem; min-height: 1.2em; margin-top: 8px; }
-@media (max-width: 1000px) { .vei-grid { grid-template-columns: 1fr; } }
-@media (max-width: 600px) { .vei-media { grid-template-columns: 1fr 1fr; } }
 .brand-text { white-space: nowrap; }
+
+/* cabeçalho do veículo selecionado */
+.vei-head { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+.vei-head img { width: 84px; height: 84px; border-radius: 14px; object-fit: cover; }
+.vei-head-info { flex: 1 1 160px; min-width: 0; }
+.vei-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+
+/* foto grande, clicável */
+.vei-head .vei-foto-grande {
+    position: relative;
+    flex: 0 0 auto;
+    width: 240px;
+    aspect-ratio: 4 / 3;
+    padding: 0;
+    border: none;
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--bg-input);
+    box-shadow: var(--shadow-sm);
+    cursor: zoom-in;
+}
+.vei-head .vei-foto-grande img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 0;
+    display: block;
+    transition: transform 0.25s ease;
+}
+.vei-head .vei-foto-grande:hover img { transform: scale(1.03); }
+.vei-zoom {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: rgba(4, 17, 18, 0.65);
+    color: #fff;
+    font-size: 1.05rem;
+    pointer-events: none;
+}
+
+/* foto ampliada (tela cheia) */
+.photo-lightbox-overlay.vei-lightbox { background: rgba(4, 17, 18, 0.94); padding: 12px; }
+.photo-lightbox-overlay.vei-lightbox img {
+    max-width: 100%;
+    max-height: 92vh;
+    width: auto;
+    height: auto;
+    border-radius: 12px;
+    object-fit: contain;
+}
+
+@media (max-width: 1000px) { .vei-grid { grid-template-columns: 1fr; } }
+@media (max-width: 600px) {
+    .vei-media { grid-template-columns: 1fr 1fr; }
+    /* celular: a foto ocupa a largura do card */
+    .vei-head .vei-foto-grande { width: 100%; aspect-ratio: 16 / 10; }
+    .vei-acoes { width: 100%; margin-left: 0; }
+    .vei-acoes .btn-secondary, .vei-acoes .btn-danger { flex: 1; }
+}
 
 /* v200 — avisos (toast) */
 .toast { background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); border-left: 4px solid var(--petrol); padding: 12px 16px; border-radius: 12px; box-shadow: var(--shadow-lg); font-size: 0.92rem; font-weight: 500; animation: slideIn 0.25s ease; transition: opacity 0.3s; }
