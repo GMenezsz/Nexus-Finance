@@ -2,79 +2,78 @@
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#8b7fe8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#082f33" />
     <meta name="description" content="Nexus Finance - Plataforma Fintech para gestão financeira inteligente" />
     <link rel="manifest" href="manifest.json" />
     <link rel="icon" href="icon-192.png" />
     <link rel="apple-touch-icon" href="icon-192.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Nexus Finance" />
     <meta name="mobile-web-app-capable" content="yes" />
     <title>Nexus Finance - Gestão Financeira</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="style.css?v=99" />
+    <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Sora:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="style.css?v=101" />
 </head>
 <body>
     <div id="app">
-        <!-- Header -->
+        <!-- Topo: marca, navegação (vira barra inferior no celular) e ações -->
         <header id="main-header">
             <div class="header-left">
-                <button id="menu-toggle" class="icon-btn" aria-label="Menu">☰</button>
-                <a href="#/dashboard" class="brand"><span class="brand-text">Nexus Finance</span></a>
+                <button id="menu-toggle" class="icon-btn" aria-label="Abrir menu">☰</button>
+                <a href="#/dashboard" class="brand"><img src="icon-192.png" alt="" class="brand-logo" onerror="this.remove()"><span class="brand-text">Nexus Finance</span></a>
             </div>
+
+            <nav id="sidebar" class="sidebar">
+                <ul class="nav-list">
+                    <li><a href="#/dashboard" class="nav-item active" data-view="dashboard" title="Dashboard"><img src="grafico.png" alt="" class="icone-png"> <span class="nav-label">Dashboard</span></a></li>
+                    <li><a href="#/transacoes" class="nav-item" data-view="transacoes" title="Transações"><img src="cartao.png" alt="" class="icone-png"> <span class="nav-label">Transações</span></a></li>
+                    <li><a href="#/planejamento" class="nav-item" data-view="planejamento" title="Planejamento"><img src="objetivo.png" alt="" class="icone-png"> <span class="nav-label">Planejamento</span></a></li>
+                    <li><a href="#/relatorios" class="nav-item" data-view="relatorios" title="Relatórios"><img src="informacao_financeira.png" alt="" class="icone-png"> <span class="nav-label">Relatórios</span></a></li>
+                    <li><a href="#/veiculo" class="nav-item" data-view="veiculo" title="Veículo"><img src="veiculo.png" alt="" class="icone-png"> <span class="nav-label">Veículo</span></a></li>
+                    <li><a href="https://calculadora-inteligente-sigma.vercel.app" target="_blank" rel="noopener noreferrer" class="nav-item" title="Nexus Calc"><img src="https://calculadora-inteligente-sigma.vercel.app/imagens/logo.png" alt="" class="icone-png"> <span class="nav-label">Nexus Calc</span></a></li>
+                
+                    <li class="nav-end"><a href="#/configuracoes" class="nav-item" data-view="configuracoes" title="Configurações"><img src="configuracoes.png" alt="" class="icone-png"> <span class="nav-label">Ajustes</span></a></li>
+                </ul>
+            </nav>
+
             <div class="header-right">
-                <button id="pwa-install-btn" class="btn-install" type="button">
-                    <span aria-hidden="true">📲</span><span class="install-label">Baixar App</span>
-                </button>
-                <button id="theme-toggle" class="icon-btn" aria-label="Alternar tema">
-                    <span id="theme-icon">🌙</span>
-                </button>
+                <button id="pwa-install-btn" class="btn-install" type="button">Download</button>
+                <button id="sidebar-logout" class="btn-sair" type="button">Sair</button>
                 <a href="#/login" id="header-login-link" class="nav-link" style="display:none;">Entrar</a>
+                <div class="more-wrap">
+                    <button id="more-btn" class="icon-btn" type="button" aria-label="Mais opções" aria-haspopup="true" aria-expanded="false">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+                    </button>
+                    <div id="more-menu" class="more-menu" hidden>
+                        <button type="button" data-theme-set="light">Tema claro</button>
+                        <button type="button" data-theme-set="dark">Tema escuro</button>
+                    </div>
+                </div>
             </div>
         </header>
 
-        <div class="app-container">
-            <!-- Sidebar -->
-            <nav id="sidebar" class="sidebar">
-                <ul class="nav-list">
-                    <li><a href="#/dashboard" class="nav-item active" data-view="dashboard" title="Dashboard"><img src="grafico.png" alt="Ícone de grafico" class="icone-png"> <span class="nav-label">Dashboard</span></a></li>
-                    <li><a href="#/transacoes" class="nav-item" data-view="transacoes" title="Transações"><img src="cartao.png" alt="Ícone de cartão" class="icone-png"> <span class="nav-label">Transações</span></a></li>
-                    <li><a href="#/planejamento" class="nav-item" data-view="planejamento" title="Planejamento"><img src="objetivo.png" alt="Ícone de objetivo" class="icone-png"> <span class="nav-label">Planejamento</span></a></li>
-                    <li><a href="#/relatorios" class="nav-item" data-view="relatorios" title="Relatórios"><img src="informacao_financeira.png" alt="Ícone de informacao financeira" class="icone-png"> <span class="nav-label">Relatórios</span></a></li>
-                    <li><a href="#/configuracoes" class="nav-item" data-view="configuracoes" title="Configurações"><img src="configuracoes.png" alt="Ícone de configuracoes" class="icone-png"> <span class="nav-label">Configurações</span></a></li>
-                    <li><a href="https://calculadora-inteligente-sigma.vercel.app" target="_blank" rel="noopener noreferrer" class="nav-item" title="Nexus Calc"><img src="https://calculadora-inteligente-sigma.vercel.app/imagens/logo.png" alt="Ícone do Nexus Calc" class="icone-png"> <span class="nav-label">Nexus Calc</span></a></li>
-                </ul>
-                <div class="sidebar-footer">
-                    <button id="sidebar-logout" class="nav-item" title="Sair"><img src="sair.png" alt="Ícone de sair" class="icone-png"> <span class="nav-label">Sair</span></button>
-                </div>
-            </nav>
-
-            <!-- Main Content -->
-            <main id="main-content">
-                <div id="view-container">
-                    <div style="text-align:center;padding:40px;color:var(--text-muted);">Carregando...</div>
-                </div>
-            </main>
-        </div>
+        <main id="main-content">
+            <div id="view-container">
+                <div style="text-align:center;padding:40px;color:var(--text-muted);">Carregando...</div>
+            </div>
+        </main>
     </div>
 
     <!-- Chart.js - Versão estável -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-    <script src="script.js?v=99"></script>
+    <script src="script.js?v=100"></script>
+    <!-- Nova estrutura das telas (precisa vir DEPOIS do script.js) -->
+    <script src="layout.js?v=102"></script>
 
     <script>
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('service-worker.js')
-            .then(registration => {
-                console.log('✅ SW registrado com sucesso!');
-            })
-            .catch(err => {
-                console.warn('❌ Erro ao registrar SW:', err);
-            });
+            .then(() => console.log('✅ SW registrado com sucesso!'))
+            .catch(err => console.warn('❌ Erro ao registrar SW:', err));
     }
     </script>
 </body>
