@@ -330,12 +330,15 @@ h4 { font-size: 0.95rem; font-weight: 600; }
     cursor: zoom-out;
 }
 .photo-lightbox-overlay img {
-    max-width: min(90vw, 480px);
-    max-height: 80vh;
+    max-width: min(94vw, 900px);
+    max-height: 88vh;
+    width: auto;
+    height: auto;
     border-radius: 16px;
     box-shadow: var(--shadow-lg);
     object-fit: contain;
     cursor: default;
+    image-rendering: auto;
 }
 .photo-lightbox-close {
     position: absolute;
@@ -1090,20 +1093,8 @@ input[type="checkbox"] { accent-color: var(--petrol); width: 17px; height: 17px;
     transition: transform 0.25s ease;
 }
 .vei-head .vei-foto-grande:hover img { transform: scale(1.03); }
-.vei-zoom {
-    position: absolute;
-    right: 10px;
-    bottom: 10px;
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    background: rgba(4, 17, 18, 0.65);
-    color: #fff;
-    font-size: 1.05rem;
-    pointer-events: none;
-}
+/* ícone de lupa removido: a foto só amplia no clique (cursor zoom-in já indica isso) */
+.vei-zoom { display: none; }
 
 /* foto ampliada (tela cheia) */
 .photo-lightbox-overlay.vei-lightbox { background: rgba(4, 17, 18, 0.94); padding: 12px; }
@@ -1129,3 +1120,84 @@ input[type="checkbox"] { accent-color: var(--petrol); width: 17px; height: 17px;
 .toast { background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); border-left: 4px solid var(--petrol); padding: 12px 16px; border-radius: 12px; box-shadow: var(--shadow-lg); font-size: 0.92rem; font-weight: 500; animation: slideIn 0.25s ease; transition: opacity 0.3s; }
 .toast-success { border-left-color: var(--color-success); }
 .toast-error { border-left-color: var(--color-danger); }
+
+/* ========================================
+   CORTADOR DE FOTO (ajuste ao vivo ao enviar imagem)
+   ======================================== */
+.crop-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    background: rgba(4, 17, 18, 0.8);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    animation: fadeIn 0.2s ease;
+}
+.crop-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 22px;
+    box-shadow: var(--shadow-lg);
+    padding: 20px;
+    width: 100%;
+    max-width: 420px;
+    max-height: 96vh;
+    overflow-y: auto;
+}
+.crop-box h3 { margin-bottom: 14px; }
+.crop-stage {
+    position: relative;
+    margin: 0 auto;
+    overflow: hidden;
+    background: #041112;
+    border-radius: 14px;
+    touch-action: none;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.crop-stage:active { cursor: grabbing; }
+.crop-stage img {
+    position: absolute;
+    top: 0;
+    left: 0;
+    max-width: none;
+    max-height: none;
+    transform-origin: 0 0;
+    pointer-events: none;
+    -webkit-user-drag: none;
+    will-change: transform;
+}
+/* grade 3x3 para enquadrar */
+.crop-stage::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 2px rgba(255,255,255,0.7);
+    background:
+        linear-gradient(to right, transparent calc(33.33% - 0.5px), rgba(255,255,255,0.35) calc(33.33% - 0.5px) calc(33.33% + 0.5px), transparent calc(33.33% + 0.5px) calc(66.66% - 0.5px), rgba(255,255,255,0.35) calc(66.66% - 0.5px) calc(66.66% + 0.5px), transparent calc(66.66% + 0.5px)),
+        linear-gradient(to bottom, transparent calc(33.33% - 0.5px), rgba(255,255,255,0.35) calc(33.33% - 0.5px) calc(33.33% + 0.5px), transparent calc(33.33% + 0.5px) calc(66.66% - 0.5px), rgba(255,255,255,0.35) calc(66.66% - 0.5px) calc(66.66% + 0.5px), transparent calc(66.66% + 0.5px));
+}
+/* foto de perfil: mostra o círculo que vai aparecer */
+.crop-stage.circular::after { border-radius: 0; box-shadow: none; background: none; }
+.crop-stage.circular::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: radial-gradient(circle at center, transparent 0, transparent calc(50% - 1px), rgba(255,255,255,0.9) calc(50% - 1px), rgba(255,255,255,0.9) 50%, rgba(4,17,18,0.62) 50%);
+}
+.crop-controls { display: flex; align-items: center; gap: 12px; margin: 16px 4px 4px; color: var(--text-secondary); font-size: 0.85rem; }
+.crop-controls input[type="range"] { flex: 1; accent-color: var(--petrol); height: 28px; cursor: pointer; }
+.crop-hint { text-align: center; color: var(--text-muted); font-size: 0.8rem; margin-top: 6px; }
+.crop-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px; }
+@media (max-width: 480px) {
+    .crop-box { padding: 16px; }
+    .crop-actions .btn-primary, .crop-actions .btn-secondary { flex: 1; }
+}
