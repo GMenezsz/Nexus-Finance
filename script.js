@@ -5,7 +5,7 @@
 //  Troque o texto entre aspas pelo endereço da API, SEM barra no final.
 //  Exemplo:  const API_URL = 'https://minha-api.onrender.com';
 // ============================================================================
-const API_URL = 'https://nexus-api-mz3t.onrender.com';        // API principal: login, transações, metas, categorias                         // API do módulo Veículo. Deixe vazio se for a mesma de cima
+const API_URL = 'https://nexus-api-mz3t.onrender.com';        // API principal: login, transações, metas, categorias
 const INVITE_LINK = location.origin + location.pathname;   // link mostrado em "Convide seus amigos"
 // ============================================================================
 
@@ -1126,11 +1126,11 @@ function renderDoughnutChart(canvasId, legendId, totals, key, chartsObj) {
 //  MÓDULO VEÍCULO (usa a API de carros)
 // ============================================================================
 // ========================================
-// NEXUS — MÓDULO VEÍCULO (usa a API do módulo_carro)
-// O endereço da API vem de CARRO_API_URL / API_URL, no topo do arquivo.
+// NEXUS — MÓDULO VEÍCULO (rotas /carros da mesma API)
+// Usa a mesma API do resto do app (API_URL, no topo do arquivo).
 // ========================================
 const VEI = { carros: [], sel: null, gastos: [], fixos: [], media: null, erro: '' };
-const veiApi = () => String(CARRO_API_URL || API_URL).replace(/\/$/, '');
+const veiApi = () => String(API_URL).replace(/\/$/, '');
 const veiMoney = v => (typeof formatCurrency === 'function' ? formatCurrency(Number(v) || 0) : 'R$ ' + (Number(v) || 0).toFixed(2));
 const veiEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const veiData = iso => (iso || '').split('-').reverse().join('/');
