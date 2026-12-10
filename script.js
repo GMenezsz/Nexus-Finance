@@ -24,7 +24,7 @@ const THEME_KEY = 'nexus_tema';
 
 const _hoje = new Date();
 const state = {
-    user: null, userName: '', userFullName: '', userFoto: '',
+    user: null, token: '', userName: '', userFullName: '', userFoto: '',
     theme: 'light', currentView: 'dashboard',
     transactions: [], metas: [], categorias: { receita: [], despesa: [] },
     mes: _hoje.getMonth() + 1, ano: _hoje.getFullYear(),
@@ -46,7 +46,15 @@ async function api(path, { method = 'GET', body, query } = {}) {
         r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
     } catch (e) { throw new Error('Não consegui falar com o servidor. Verifique a internet ou tente de novo em instantes.'); }
     let d = null; try { d = await r.json(); } catch (e) { }
-    if (!r.ok) throw new Error(textoErro(d, r.status));
+    if (!r.ok) {
+        const msg = textoErro(d, r.status);
+        // Login guardado no navegador que o servidor não conhece mais: sai sozinho e volta para a tela de entrar
+        if (state.user && (r.status === 401 || /Usu[aá]rio n[aã]o encontrado/i.test(msg))) {
+            doLogout();
+            throw new Error('Sua sessão expirou. Entre novamente.');
+        }
+        throw new Error(msg);
+    }
     return d;
 }
 
@@ -152,12 +160,14 @@ async function recarregar(msg) {
 }
 
 // ---------- sessão ----------
+// "usuario" é o nome de usuário (usado nas consultas); "token" é a chave de acesso devolvida no login
+// (usada nas rotas de veículos). São duas coisas diferentes: nunca misturar.
 function aplicarSessao(s) {
-    state.user = s.usuario; state.userFullName = s.nome || s.usuario;
+    state.user = s.usuario; state.token = s.token || ''; state.userFullName = s.nome || s.usuario;
     state.userName = (state.userFullName || '').split(' ')[0]; state.userFoto = s.foto || '';
 }
 function salvarSessao() {
-    const base = { usuario: state.user, nome: state.userFullName };
+    const base = { usuario: state.user, nome: state.userFullName, token: state.token };
     try { localStorage.setItem(SESSION_KEY, JSON.stringify({ ...base, foto: state.userFoto })); }
     catch (e) {
         // foto em HD pode estourar o limite do armazenamento local: guarda a sessão sem ela
@@ -166,7 +176,7 @@ function salvarSessao() {
 }
 function doLogout() {
     localStorage.removeItem(SESSION_KEY);
-    Object.assign(state, { user: null, userName: '', userFullName: '', userFoto: '', transactions: [], metas: [] });
+    Object.assign(state, { user: null, token: '', userName: '', userFullName: '', userFoto: '', transactions: [], metas: [] });
     VEI.carros = []; VEI.sel = null;
     location.hash = '#/login'; render();
 }
@@ -560,7 +570,8 @@ async function entrar(usuario, senha, btn) {
     if (btn) btn.disabled = true;
     try {
         const r = await api('/login', { method: 'POST', body: { usuario, senha } });
-        aplicarSessao({ usuario: r.access_token, nome: r.nome, foto: r.foto }); salvarSessao();
+        // r.access_token é a chave de acesso (token), NÃO o nome de usuário.
+        aplicarSessao({ usuario: String(usuario).trim().toLowerCase(), token: r.access_token, nome: r.nome, foto: r.foto }); salvarSessao();
         await carregarDados();
         location.hash = '#/dashboard'; render();
     } catch (e) { showToast(e.message, 'error'); if (btn) btn.disabled = false; }
@@ -650,10 +661,15 @@ async function iniciar() {
     state.theme = localStorage.getItem(THEME_KEY) || 'light';
     document.documentElement.setAttribute('data-theme', state.theme);
     let s = null; try { s = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch (e) { }
-    if (!s || !s.usuario) { render(); return; }
+    // Sessão sem token (guardada por uma versão anterior do site): pede para entrar de novo
+    if (!s || !s.usuario || !s.token) {
+        if (s) { localStorage.removeItem(SESSION_KEY); setTimeout(() => showToast('Entre novamente para continuar.', 'info'), 400); }
+        render(); return;
+    }
     aplicarSessao(s);
     try { await carregarDados(); render(); }
     catch (e) {
+        if (!state.user) { showToast(e.message, 'error'); return; }   // a sessão expirou e já voltamos para a tela de entrar
         document.getElementById('view-container').innerHTML = `<div style="text-align:center;padding:40px 20px;">
             <p style="color:var(--color-danger);margin-bottom:16px">${nxEsc(e.message)}</p>
             <button class="btn-primary" onclick="location.reload()">Tentar de novo</button>
@@ -742,7 +758,7 @@ function renderLogin() {
                     <form id="login-form" autocomplete="off">
                         <div class="form-group">
                             <label>Usuário</label>
-                            <input type="text" id="login-user" name="login-user-field" placeholder="seu_usuario" autocomplete="off" data-lpignore="true" required />
+                            <input type="text" id="login-user" name="login-user-field" placeholder="seu_usuario" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-lpignore="true" required />
                         </div>
                         <div class="form-group">
                             <label>Senha</label>
@@ -766,7 +782,7 @@ function renderLogin() {
                         </div>
                         <div class="form-group">
                             <label>Usuário</label>
-                            <input type="text" id="reg-user" name="reg-user-field" placeholder="seu_usuario" autocomplete="off" data-lpignore="true" required />
+                            <input type="text" id="reg-user" name="reg-user-field" placeholder="seu_usuario" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-lpignore="true" required />
                         </div>
                         <div class="form-group">
                             <label>Senha</label>
@@ -780,7 +796,7 @@ function renderLogin() {
                     <form id="forgot-form">
                         <div class="form-group">
                             <label>Usuário</label>
-                            <input type="text" id="forgot-user" placeholder="seu_usuario" required />
+                            <input type="text" id="forgot-user" placeholder="seu_usuario" autocapitalize="none" autocorrect="off" spellcheck="false" required />
                         </div>
                         <div class="form-group">
                             <label>Nova senha</label>
@@ -1269,6 +1285,7 @@ function renderDoughnutChart(canvasId, legendId, totals, key, chartsObj) {
 // ========================================
 // NEXUS — MÓDULO VEÍCULO (rotas /carros da mesma API)
 // Usa a mesma API do resto do app (API_URL, no topo do arquivo).
+// As rotas de carros exigem o token do login: cada pessoa só vê os próprios veículos.
 // ========================================
 const VEI = { carros: [], sel: null, gastos: [], fixos: [], media: null, erro: '', t: Date.now() };
 const veiApi = () => String(API_URL).replace(/\/$/, '');
@@ -1277,15 +1294,20 @@ const veiEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<
 const veiData = iso => (iso || '').split('-').reverse().join('/');
 
 async function veiFetch(path, opts = {}) {
-    const r = await fetch(veiApi() + path, {
-        ...opts,
-        headers: opts.body && !(opts.body instanceof FormData) ? { 'Content-Type': 'application/json' } : undefined
-    });
+    const headers = {};
+    if (opts.body && !(opts.body instanceof FormData)) headers['Content-Type'] = 'application/json';
+    if (state.token) headers['Authorization'] = 'Bearer ' + state.token;   // prova de quem está pedindo
+    const r = await fetch(veiApi() + path, { ...opts, headers });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'Não foi possível concluir a ação.');
+    if (!r.ok) {
+        if (r.status === 401) { doLogout(); throw new Error('Sua sessão expirou. Entre novamente.'); }
+        throw new Error(typeof d.detail === 'string' ? d.detail : 'Não foi possível concluir a ação.');
+    }
     return d;
 }
-const veiFoto = c => c.foto_url ? veiApi() + c.foto_url + '?t=' + VEI.t : '';   // VEI.t muda a cada carregamento: foto nova aparece, mas a mesma fica em cache
+// A tag <img> não consegue enviar cabeçalhos, então a foto leva o token na própria URL.
+// VEI.t muda a cada carregamento: foto nova aparece, mas a mesma fica em cache.
+const veiFoto = c => c.foto_url ? veiApi() + c.foto_url + '?t=' + VEI.t + '&token=' + encodeURIComponent(state.token || '') : '';
 
 function renderVeiculo() {
     const c = VEI.carros.find(x => x.id === VEI.sel);
