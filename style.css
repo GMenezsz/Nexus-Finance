@@ -276,7 +276,7 @@ h4 { font-size: 0.95rem; font-weight: 600; }
     flex-wrap: wrap;
     gap: 12px;
 }
-.dashboard-header h1 { font-size: 1.9rem; }
+.dashboard-header { justify-content: flex-end; }  /* sem saudação: o perfil fica à direita */
 
 .view > h1 { margin-bottom: 20px; }
 .view > .card + .card { margin-top: 20px; }
