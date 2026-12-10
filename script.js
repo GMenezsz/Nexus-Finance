@@ -5,8 +5,7 @@
 //  Troque o texto entre aspas pelo endereço da API, SEM barra no final.
 //  Exemplo:  const API_URL = 'https://minha-api.onrender.com';
 // ============================================================================
-const API_URL = 'COLE_AQUI_O_LINK_DA_API';        // API principal: login, transações, metas, categorias
-const CARRO_API_URL = '';                          // API do módulo Veículo. Deixe vazio se for a mesma de cima
+const API_URL = 'https://nexus-api-mz3t.onrender.com';        // API principal: login, transações, metas, categorias                         // API do módulo Veículo. Deixe vazio se for a mesma de cima
 const INVITE_LINK = location.origin + location.pathname;   // link mostrado em "Convide seus amigos"
 // ============================================================================
 
