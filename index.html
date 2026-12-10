@@ -63,11 +63,24 @@
         </main>
     </div>
 
+    <script>
+    // Aviso de erro (diagnóstico): se a tela travar em "Carregando...", mostra o motivo aqui
+    (function(){
+        function mostrar(msg){
+            var c=document.getElementById('view-container');
+            if(c && /Carregando/.test(c.textContent)){
+                c.innerHTML='<div style="padding:20px;font:14px/1.5 monospace;color:#d64550;word-break:break-word;">Erro ao abrir o app:<br>'+String(msg).replace(/</g,'&lt;')+'</div>';
+            }
+        }
+        window.addEventListener('error',function(e){mostrar((e.message||'erro')+' ('+String(e.filename||'').split('/').pop()+':'+(e.lineno||'?')+')');});
+        window.addEventListener('unhandledrejection',function(e){mostrar((e.reason&&e.reason.message)||e.reason||'falha em uma requisição');});
+    })();
+    </script>
     <!-- Chart.js - Versão estável -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="script.js?v=100"></script>
     <!-- Nova estrutura das telas (precisa vir DEPOIS do script.js) -->
-    <script src="layout.js?v=102"></script>
+    <script src="layout.js?v=103"></script>
 
     <script>
     if ('serviceWorker' in navigator) {
