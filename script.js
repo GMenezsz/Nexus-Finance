@@ -9,7 +9,14 @@ const API_URL = 'https://nexus-api-mz3t.onrender.com';        // API principal: 
 const INVITE_LINK = location.origin + location.pathname;   // link mostrado em "Convide seus amigos"
 // ============================================================================
 
-const CHART_COLORS = ['#0e7c7b', '#e0a33a', '#d1495b', '#3a7ca5', '#7bae7f', '#8e6c8a', '#f08a4b'];
+// Paleta dos gráficos: 24 cores escolhidas para ficarem o mais diferentes possível entre si
+// (a ordem também importa: cores vizinhas na lista são bem distantes uma da outra).
+const PALETA_GRAFICOS = [
+    '#0e7c7b', '#7f0df2', '#f20d0d', '#20df20', '#dc74b3', '#cba50b',
+    '#0d7ff2', '#7e4f30', '#99cf81', '#f434e1', '#f20d69', '#34baf4',
+    '#f6795a', '#8b46b9', '#cfb081', '#169823', '#a5cb0b', '#0d52f2',
+    '#3b619b', '#54d4c7', '#767e30', '#f27f0d', '#b9465d', '#238b57'
+];
 const charts = {};
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 const SESSION_KEY = 'nexus_sessao';
@@ -62,13 +69,21 @@ function hojeISO() { const d = new Date(); return d.getFullYear() + '-' + String
 function computeStatusFromDate(dataStr) { return (dataStr || hojeISO()) <= hojeISO() ? 'pago' : 'pendente'; }
 function maskCurrency(el) { const d = el.value.replace(/\D/g, ''); el.value = d ? formatCurrency(parseInt(d, 10) / 100) : ''; }
 function parseCurrency(s) { const d = String(s || '').replace(/\D/g, ''); return d ? parseInt(d, 10) / 100 : 0; }
-function colorForCategoria(cat) {
-    let h = 0; for (const ch of String(cat)) h = (h * 31 + ch.charCodeAt(0)) % 9973;
-    return CHART_COLORS[h % CHART_COLORS.length];
+// Cada categoria recebe uma cor diferente das outras do mesmo gráfico.
+function corDaPosicao(i) {
+    if (i < PALETA_GRAFICOS.length) return PALETA_GRAFICOS[i];
+    // Mais de 24 categorias: gera cores extras bem espaçadas (ângulo áureo)
+    const h = ((i - PALETA_GRAFICOS.length) * 137.508 + 20) % 360;
+    return `hsl(${h.toFixed(0)}, 70%, ${i % 2 ? 42 : 58}%)`;
+}
+// Ordena da maior para a menor categoria e já entrega as cores na mesma ordem.
+function ordenarTotais(totals) {
+    const itens = Object.entries(totals).sort((a, b) => b[1] - a[1]);
+    return { labels: itens.map(x => x[0]), values: itens.map(x => x[1]), colors: itens.map((_, i) => corDaPosicao(i)) };
 }
 function renderCategoriaLegendFromTotals(t) {
-    const l = Object.keys(t);
-    return renderCategoriaLegend(l, Object.values(t), l.map(colorForCategoria));
+    const o = ordenarTotais(t);
+    return renderCategoriaLegend(o.labels, o.values, o.colors);
 }
 
 // ---------- período (mês) ----------
@@ -515,14 +530,6 @@ async function iniciar() {
 // ============================================================================
 //  TELAS (Dashboard, Transações, Planejamento, Relatórios, Ajustes, Login)
 // ============================================================================
-// Paleta dos gráficos combinando com o verde petróleo
-if (typeof CHART_COLORS !== 'undefined') {
-    CHART_COLORS.splice(0, CHART_COLORS.length,
-        '#0e7c7b', '#e0a33a', '#d1495b', '#3a7ca5', '#7bae7f', '#8e6c8a', '#f08a4b',
-        '#2e4057', '#5fb49c', '#b5838d', '#6d9dc5', '#c8b560', '#a23e48', '#4e8f8b',
-        '#e27d60', '#85a392', '#5b5f97', '#cf5c36', '#2a9d8f', '#9c89b8');
-}
-
 // ---------- helpers ----------
 function nxEsc(s) {
     return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1034,7 +1041,7 @@ function renderCategoriaLegend(labels, values, colors) {
     }
     return labels.map((categoria, i) => {
         const pct = ((values[i] / total) * 100).toFixed(1);
-        const color = colors ? colors[i] : colorForCategoria(categoria);
+        const color = colors ? colors[i] : corDaPosicao(i);
         return `
             <div class="legend-row">
                 <div class="legend-row-left">
@@ -1055,8 +1062,7 @@ function renderDoughnutChart(canvasId, legendId, totals, key, chartsObj) {
     if (!canvas) return;
     if (chartsObj[key]) { chartsObj[key].destroy(); chartsObj[key] = null; }
 
-    const labels = Object.keys(totals);
-    const values = Object.values(totals);
+    const { labels, values, colors } = ordenarTotais(totals);
     const total = values.reduce((a, b) => a + b, 0);
 
     if (labels.length === 0 || total === 0) {
@@ -1065,16 +1071,17 @@ function renderDoughnutChart(canvasId, legendId, totals, key, chartsObj) {
         return;
     }
     canvas.style.display = '';
-    const colors = labels.map(cat => colorForCategoria(cat));
 
     if (typeof Chart === 'undefined') {
         if (legendEl) legendEl.innerHTML = `<p class="text-muted text-center">Não foi possível carregar a biblioteca de gráficos</p>`;
         return;
     }
 
+    // borda na cor do card separa as fatias vizinhas
+    const bordaFatia = getComputedStyle(document.documentElement).getPropertyValue('--bg-card').trim() || '#ffffff';
     chartsObj[key] = new Chart(canvas.getContext('2d'), {
         type: 'doughnut',
-        data: { labels, datasets: [{ data: values, backgroundColor: colors, borderWidth: 0 }] },
+        data: { labels, datasets: [{ data: values, backgroundColor: colors, borderColor: bordaFatia, borderWidth: 2 }] },
         options: {
             responsive: true,
             maintainAspectRatio: false,
@@ -1129,7 +1136,7 @@ function renderDoughnutChart(canvasId, legendId, totals, key, chartsObj) {
 // NEXUS — MÓDULO VEÍCULO (rotas /carros da mesma API)
 // Usa a mesma API do resto do app (API_URL, no topo do arquivo).
 // ========================================
-const VEI = { carros: [], sel: null, gastos: [], fixos: [], media: null, erro: '' };
+const VEI = { carros: [], sel: null, gastos: [], fixos: [], media: null, erro: '', t: Date.now() };
 const veiApi = () => String(API_URL).replace(/\/$/, '');
 const veiMoney = v => (typeof formatCurrency === 'function' ? formatCurrency(Number(v) || 0) : 'R$ ' + (Number(v) || 0).toFixed(2));
 const veiEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1144,7 +1151,7 @@ async function veiFetch(path, opts = {}) {
     if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'Não foi possível concluir a ação.');
     return d;
 }
-const veiFoto = c => c.foto_url ? veiApi() + c.foto_url + '?t=' + Date.now() : '';
+const veiFoto = c => c.foto_url ? veiApi() + c.foto_url + '?t=' + VEI.t : '';   // VEI.t muda a cada carregamento: foto nova aparece, mas a mesma fica em cache
 
 function renderVeiculo() {
     const c = VEI.carros.find(x => x.id === VEI.sel);
@@ -1157,32 +1164,36 @@ function renderVeiculo() {
 
     return `
     <div class="view" id="veiculo-root">
-        <div class="page-header"><h1>Veículo</h1></div>
+        <div class="page-header"><h1>Veículos</h1></div>
         <div class="vei-grid">
             <div class="vei-side">
                 <section class="card">
-                    <h3 class="mb-md">Meus carros</h3>
-                    <div class="vei-cars">${lista || '<p class="text-muted">Nenhum carro cadastrado ainda.</p>'}</div>
-                    <h3 class="mb-md">Novo carro</h3>
+                    <h3 class="mb-md">Meus veículos</h3>
+                    <div class="vei-cars">${lista || '<p class="text-muted">Nenhum veículo cadastrado ainda.</p>'}</div>
+                    <h3 class="mb-md">Adicionar veículo</h3>
                     <div class="form-group"><label>Marca</label><input id="vei-marca" placeholder="Ex: Fiat" /></div>
                     <div class="form-group"><label>Modelo</label><input id="vei-modelo" placeholder="Ex: Argo" /></div>
                     <div class="form-group"><label>Apelido (opcional)</label><input id="vei-nome" placeholder="Opcional" /></div>
-                    <button class="btn-primary" style="width:100%" onclick="veiCriar()">Cadastrar carro</button>
+                    <button class="btn-primary" style="width:100%" onclick="veiCriar()">Adicionar veículo</button>
                     <div class="vei-msg" id="vei-msg">${veiEsc(VEI.erro)}</div>
                 </section>
             </div>
             <div class="vei-side">
-            ${!c ? `<section class="card"><div class="empty-state"><p>Cadastre um carro para registrar gastos e ver a média mensal.</p></div></section>` : `
+            ${!c ? `<section class="card"><div class="empty-state"><p>Adicione um veículo para registrar gastos e ver a média mensal.</p></div></section>` : `
                 <section class="card">
                     <div class="vei-head">
-                        ${c.foto_url ? `<img src="${veiFoto(c)}" alt="">` : ''}
-                        <div style="flex:1">
+                        ${c.foto_url ? `<button type="button" class="vei-foto-grande" onclick="veiAmpliarFoto()" aria-label="Ampliar foto do veículo">
+                            <img src="${veiFoto(c)}" alt="Foto de ${veiEsc(c.exibicao)}"><span class="vei-zoom" aria-hidden="true">⤢</span>
+                        </button>` : ''}
+                        <div class="vei-head-info">
                             <h3>${veiEsc(c.exibicao)}</h3>
                             ${c.nome ? `<small class="text-muted">${veiEsc(c.nome)}</small>` : ''}
                         </div>
-                        <label class="btn-secondary" for="vei-foto">Foto</label>
-                        <input type="file" id="vei-foto" accept="image/*" class="visually-hidden-input" onchange="veiEnviarFoto(this)" />
-                        <button class="btn-danger" onclick="veiExcluirCarro()">Excluir</button>
+                        <div class="vei-acoes">
+                            <label class="btn-secondary" for="vei-foto">${c.foto_url ? 'Trocar foto' : 'Adicionar foto'}</label>
+                            <input type="file" id="vei-foto" accept="image/*" class="visually-hidden-input" onchange="veiEnviarFoto(this)" />
+                            <button class="btn-danger" onclick="veiExcluirCarro()">Excluir</button>
+                        </div>
                     </div>
                     ${m ? `<div class="vei-media">
                         <div class="fact"><small>Média mensal total</small><strong>${veiMoney(m.media_mensal_total)}</strong></div>
@@ -1231,6 +1242,7 @@ function renderVeiculo() {
 }
 
 async function veiCarregar() {
+    VEI.t = Date.now();
     try {
         VEI.carros = await veiFetch('/carros');
         if (!VEI.carros.some(c => c.id === VEI.sel)) VEI.sel = VEI.carros[0]?.id ?? null;
@@ -1240,7 +1252,7 @@ async function veiCarregar() {
             [VEI.gastos, VEI.fixos, VEI.media] = await Promise.all([veiFetch(b + '/gastos'), veiFetch(b + '/custos-fixos'), veiFetch(b + '/media')]);
         }
         VEI.erro = '';
-    } catch (e) { VEI.erro = e.message === 'Failed to fetch' ? 'Não consegui falar com a API de carros.' : e.message; }
+    } catch (e) { VEI.erro = e.message === 'Failed to fetch' ? 'Não consegui falar com a API de veículos.' : e.message; }
     veiDesenhar();
 }
 function veiDesenhar() {
@@ -1257,12 +1269,46 @@ function veiCriar() {
         .then(c => { VEI.sel = c.id; }));
 }
 function veiExcluirCarro() {
-    if (confirm('Excluir este carro e todos os gastos dele?')) veiAcao(() => veiFetch('/carros/' + VEI.sel, { method: 'DELETE' }));
+    if (confirm('Excluir este veículo e todos os gastos dele?')) veiAcao(() => veiFetch('/carros/' + VEI.sel, { method: 'DELETE' }));
+}
+// Reduz a foto para no máximo Full HD (1920 px no lado maior) antes de enviar:
+// fica nítida na tela cheia, sobe rápido e nunca estoura o limite de 5 MB da API.
+function veiPrepararFoto(file, max = 1920) {
+    return new Promise((ok, erro) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onerror = () => { URL.revokeObjectURL(url); erro(new Error('Arquivo de imagem inválido.')); };
+        img.onload = () => {
+            URL.revokeObjectURL(url);
+            const k = Math.min(1, max / Math.max(img.width, img.height));
+            const c = document.createElement('canvas');
+            c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);   // PNG com fundo transparente vira fundo branco
+            ctx.drawImage(img, 0, 0, c.width, c.height);
+            c.toBlob(b => b ? ok(b) : erro(new Error('Não consegui processar a foto.')), 'image/jpeg', 0.92);
+        };
+        img.src = url;
+    });
 }
 function veiEnviarFoto(inp) {
     const f = inp.files[0]; if (!f) return;
-    const fd = new FormData(); fd.append('arquivo', f);
-    veiAcao(() => veiFetch(`/carros/${VEI.sel}/foto`, { method: 'POST', body: fd }));
+    veiAcao(async () => {
+        const fd = new FormData();
+        fd.append('arquivo', await veiPrepararFoto(f), 'foto.jpg');
+        await veiFetch(`/carros/${VEI.sel}/foto`, { method: 'POST', body: fd });
+    });
+}
+// Toque na foto: abre ampliada em tela cheia (fecha tocando em qualquer lugar ou no ✕)
+function veiAmpliarFoto() {
+    const c = VEI.carros.find(x => x.id === VEI.sel);
+    if (!c || !c.foto_url) return;
+    fecharModal();
+    const o = document.createElement('div');
+    o.className = 'photo-lightbox-overlay vei-lightbox'; o.id = 'lightbox-ativo';
+    o.innerHTML = `<button type="button" class="photo-lightbox-close" aria-label="Fechar">✕</button><img src="${veiFoto(c)}" alt="Foto de ${veiEsc(c.exibicao)}">`;
+    o.onclick = () => o.remove();
+    document.body.appendChild(o);
 }
 function veiLancarGasto() {
     veiAcao(() => veiFetch(`/carros/${VEI.sel}/gastos`, { method: 'POST', body: JSON.stringify({ categoria: veiVal('vei-g-cat'), valor: veiVal('vei-g-valor').replace(/[R$\s]/g, ''), data: veiVal('vei-g-data') || null, descricao: veiVal('vei-g-desc') }) }));
