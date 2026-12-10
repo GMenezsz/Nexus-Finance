@@ -1,10 +1,521 @@
-// ========================================
-// NEXUS — NOVA ESTRUTURA DAS TELAS
-// Carregue este arquivo DEPOIS do script.js. Ele redefine as funções de
-// desenho das telas (render*) e reaproveita todo o resto do script.js
-// (API, estado, gráficos, modais, eventos), então nada mais precisa mudar.
-// ========================================
+// ============================================================================
+//  NEXUS FINANCE — script.js (arquivo único)
+// ============================================================================
+//  >>> ONDE COLOCAR O LINK DA SUA API <<<
+//  Troque o texto entre aspas pelo endereço da API, SEM barra no final.
+//  Exemplo:  const API_URL = 'https://minha-api.onrender.com';
+// ============================================================================
+const API_URL = 'COLE_AQUI_O_LINK_DA_API';        // API principal: login, transações, metas, categorias
+const CARRO_API_URL = '';                          // API do módulo Veículo. Deixe vazio se for a mesma de cima
+const INVITE_LINK = location.origin + location.pathname;   // link mostrado em "Convide seus amigos"
+// ============================================================================
 
+const CHART_COLORS = ['#0e7c7b', '#e0a33a', '#d1495b', '#3a7ca5', '#7bae7f', '#8e6c8a', '#f08a4b'];
+const charts = {};
+const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const SESSION_KEY = 'nexus_sessao';
+const THEME_KEY = 'nexus_tema';
+
+const _hoje = new Date();
+const state = {
+    user: null, userName: '', userFullName: '', userFoto: '',
+    theme: 'light', currentView: 'dashboard',
+    transactions: [], metas: [], categorias: { receita: [], despesa: [] },
+    mes: _hoje.getMonth() + 1, ano: _hoje.getFullYear(),
+    get prevStats() { return calcularResumoPeriodo(this.mes, this.ano); }
+};
+
+// ---------- API ----------
+function apiBase() { return String(API_URL).replace(/\/$/, ''); }
+function textoErro(d, status) {
+    if (d && typeof d.detail === 'string') return d.detail;
+    if (d && Array.isArray(d.detail) && d.detail[0]) return d.detail[0].msg || 'Dados inválidos.';
+    return 'Erro ' + status + ' ao falar com o servidor.';
+}
+async function api(path, { method = 'GET', body, query } = {}) {
+    if (!API_URL || API_URL.startsWith('COLE_AQUI')) throw new Error('Configure o link da API no topo do script.js.');
+    const url = apiBase() + path + (query ? '?' + new URLSearchParams(query) : '');
+    let r;
+    try {
+        r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
+    } catch (e) { throw new Error('Não consegui falar com o servidor. Verifique a internet ou tente de novo em instantes.'); }
+    let d = null; try { d = await r.json(); } catch (e) { }
+    if (!r.ok) throw new Error(textoErro(d, r.status));
+    return d;
+}
+
+// ---------- utilidades ----------
+function showToast(msg, tipo) {
+    let c = document.querySelector('.toast-container');
+    if (!c) { c = document.createElement('div'); c.className = 'toast-container'; document.body.appendChild(c); }
+    const t = document.createElement('div');
+    t.className = 'toast toast-' + (tipo || 'info');
+    t.textContent = msg;
+    c.appendChild(t);
+    setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, 3500);
+}
+const formatCurrency = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const _compact = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact', maximumFractionDigits: 1 });
+const formatCompactCurrency = v => _compact.format(Number(v || 0));
+const formatDateBR = d => String(d || '').slice(0, 10).split('-').reverse().join('/');
+const nomeDoMes = (m, a) => MESES[m - 1] + ' ' + a;
+function hojeISO() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function computeStatusFromDate(dataStr) { return (dataStr || hojeISO()) <= hojeISO() ? 'pago' : 'pendente'; }
+function maskCurrency(el) { const d = el.value.replace(/\D/g, ''); el.value = d ? formatCurrency(parseInt(d, 10) / 100) : ''; }
+function parseCurrency(s) { const d = String(s || '').replace(/\D/g, ''); return d ? parseInt(d, 10) / 100 : 0; }
+function colorForCategoria(cat) {
+    let h = 0; for (const ch of String(cat)) h = (h * 31 + ch.charCodeAt(0)) % 9973;
+    return CHART_COLORS[h % CHART_COLORS.length];
+}
+function renderCategoriaLegendFromTotals(t) {
+    const l = Object.keys(t);
+    return renderCategoriaLegend(l, Object.values(t), l.map(colorForCategoria));
+}
+
+// ---------- período (mês) ----------
+function transacoesDoPeriodoSelecionado() {
+    const pref = state.ano + '-' + String(state.mes).padStart(2, '0');
+    return state.transactions.filter(t => String(t.data || '').startsWith(pref));
+}
+function resumoDoPeriodoSelecionado() { return calcularResumoPeriodo(state.mes, state.ano); }
+function ultimosNMeses(n) {
+    const out = []; let m = state.mes, a = state.ano;
+    for (let i = 0; i < n; i++) { out.unshift({ mes: m, ano: a }); m--; if (m < 1) { m = 12; a--; } }
+    return out;
+}
+function renderSeletorMes() {
+    const opts = []; const base = new Date(_hoje.getFullYear(), _hoje.getMonth(), 1);
+    for (let i = -24; i <= 6; i++) {
+        const d = new Date(base.getFullYear(), base.getMonth() + i, 1);
+        const m = d.getMonth() + 1, a = d.getFullYear();
+        const sel = (m === state.mes && a === state.ano) ? ' selected' : '';
+        opts.push(`<option value="${a}-${m}"${sel}>${nomeDoMes(m, a)}</option>`);
+    }
+    return `<div class="mes-seletor"><select class="mes-seletor-select" onchange="mudarMes(this.value)">${opts.reverse().join('')}</select></div>`;
+}
+function mudarMes(v) { const [a, m] = v.split('-').map(Number); state.ano = a; state.mes = m; render(); }
+
+function renderAvatar() {
+    const ini = state.userFullName ? state.userFullName.charAt(0).toUpperCase() : 'U';
+    return `<div class="avatar">${state.userFoto ? `<img src="${state.userFoto}" alt="">` : ini}</div>`;
+}
+
+// ---------- modal ----------
+function abrirModal(titulo, html) {
+    fecharModal();
+    const o = document.createElement('div');
+    o.className = 'modal-overlay'; o.id = 'modal-ativo';
+    o.innerHTML = `<div class="modal"><div class="modal-header"><h2>${nxEsc(titulo)}</h2><button type="button" class="modal-close" onclick="fecharModal()" aria-label="Fechar">✕</button></div>${html}</div>`;
+    o.addEventListener('mousedown', e => { if (e.target === o) fecharModal(); });
+    document.body.appendChild(o);
+}
+function fecharModal() { document.getElementById('modal-ativo')?.remove(); document.getElementById('lightbox-ativo')?.remove(); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape') fecharModal(); });
+function pedirConfirmacao(titulo, texto, rotulo, aoConfirmar) {
+    abrirModal(titulo, `<p style="margin-bottom:20px;color:var(--text-secondary)">${nxEsc(texto)}</p>
+        <div class="row-wrap-sm" style="display:flex;gap:8px;justify-content:flex-end">
+            <button class="btn-secondary" type="button" onclick="fecharModal()">Cancelar</button>
+            <button class="btn-danger" type="button" id="btn-confirmar">${nxEsc(rotulo)}</button>
+        </div>`);
+    document.getElementById('btn-confirmar').onclick = async function () { this.disabled = true; fecharModal(); await aoConfirmar(); };
+}
+
+// ---------- carregar dados ----------
+async function carregarDados() {
+    const u = state.user;
+    const [t, m, c] = await Promise.all([
+        api('/transacoes/listar', { query: { usuario: u } }),
+        api('/metas/listar', { query: { usuario: u } }),
+        api('/categorias', { query: { usuario: u } })
+    ]);
+    state.transactions = t.transacoes || [];
+    state.metas = m.metas || [];
+    state.categorias = { receita: c.receita || [], despesa: c.despesa || [] };
+}
+async function recarregar(msg) {
+    try { await carregarDados(); render(); if (msg) showToast(msg, 'success'); }
+    catch (e) { showToast(e.message, 'error'); }
+}
+
+// ---------- sessão ----------
+function aplicarSessao(s) {
+    state.user = s.usuario; state.userFullName = s.nome || s.usuario;
+    state.userName = (state.userFullName || '').split(' ')[0]; state.userFoto = s.foto || '';
+}
+function salvarSessao() { localStorage.setItem(SESSION_KEY, JSON.stringify({ usuario: state.user, nome: state.userFullName, foto: state.userFoto })); }
+function doLogout() {
+    localStorage.removeItem(SESSION_KEY);
+    Object.assign(state, { user: null, userName: '', userFullName: '', userFoto: '', transactions: [], metas: [] });
+    VEI.carros = []; VEI.sel = null;
+    location.hash = '#/login'; render();
+}
+
+// ---------- tema ----------
+function setTheme(t) {
+    state.theme = t; localStorage.setItem(THEME_KEY, t);
+    document.documentElement.setAttribute('data-theme', t);
+    const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === 'dark' ? '#041112' : '#082f33';
+    if (state.user) render();
+}
+
+// ---------- navegação ----------
+function viewFromHash() { return (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'dashboard'; }
+function navigate(v) { if (location.hash === '#/' + v) render(); else location.hash = '#/' + v; }
+window.addEventListener('hashchange', render);
+
+let _viewAnterior = null;
+function render() {
+    let v = viewFromHash();
+    const box = document.getElementById('view-container');
+    if (!box) return;
+    if (!state.user) { v = 'login'; } else if (v === 'login') { v = 'dashboard'; if (location.hash !== '#/dashboard') { location.hash = '#/dashboard'; return; } }
+    state.currentView = v;
+    document.body.classList.toggle('auth-mode', v === 'login');
+    document.querySelectorAll('.nav-item[data-view]').forEach(a => a.classList.toggle('active', a.dataset.view === v || (v === 'receitas' || v === 'despesas') && a.dataset.view === 'transacoes'));
+    document.getElementById('sidebar')?.classList.remove('open');
+    const y = window.scrollY;
+
+    const mapa = {
+        login: renderLogin, dashboard: renderDashboard, transacoes: renderTransacoes, receitas: renderTransacoes,
+        despesas: renderTransacoes, planejamento: renderPlanejamento, relatorios: renderRelatorios,
+        veiculo: renderVeiculo, configuracoes: renderConfiguracoes
+    };
+    box.innerHTML = (mapa[v] || renderDashboard)();
+
+    if (v === 'dashboard') {
+        renderDoughnutChart('chart-despesas', 'legend-despesas', groupByCategoria('despesa'), 'd', charts);
+        renderDoughnutChart('chart-receitas', 'legend-receitas', groupByCategoria('receita'), 'r', charts);
+    }
+    if (v === 'relatorios') {
+        renderDoughnutChart('chart-rel-despesas', 'legend-rel-despesas', groupByCategoria('despesa'), 'rd', charts);
+        renderDoughnutChart('chart-rel-receitas', 'legend-rel-receitas', groupByCategoria('receita'), 'rr', charts);
+        desenharBalancoMeses();
+    }
+    if (v === 'veiculo' && _viewAnterior !== 'veiculo') veiCarregar();
+    _viewAnterior = v;
+    window.scrollTo(0, y);
+}
+function desenharBalancoMeses() {
+    const cv = document.getElementById('chart-balanco-meses');
+    if (!cv || typeof Chart === 'undefined') return;
+    if (charts.balanco) charts.balanco.destroy();
+    const meses = ultimosNMeses(6).map(({ mes, ano }) => ({ rot: MESES[mes - 1].slice(0, 3), ...calcularResumoPeriodo(mes, ano) }));
+    charts.balanco = new Chart(cv.getContext('2d'), {
+        type: 'bar',
+        data: { labels: meses.map(x => x.rot), datasets: [
+            { label: 'Receitas', data: meses.map(x => x.receitas), backgroundColor: '#0e7c7b', borderRadius: 6 },
+            { label: 'Despesas', data: meses.map(x => x.despesas), backgroundColor: '#d1495b', borderRadius: 6 }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${formatCurrency(c.parsed.y)}` } } } }
+    });
+}
+
+// ---------- transações ----------
+function toggleActionMenu(e, id) {
+    e.stopPropagation();
+    const m = document.getElementById('action-menu-' + id); if (!m) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    document.querySelectorAll('.action-menu').forEach(x => { if (x !== m) x.style.display = 'none'; });
+    const abrir = m.style.display === 'none';
+    m.style.display = abrir ? 'block' : 'none';
+    m.style.top = Math.min(r.bottom + 4, window.innerHeight - 110) + 'px';
+    m.style.left = Math.max(8, r.right - 150) + 'px';
+}
+document.addEventListener('click', () => document.querySelectorAll('.action-menu').forEach(x => x.style.display = 'none'));
+window.addEventListener('scroll', () => document.querySelectorAll('.action-menu').forEach(x => x.style.display = 'none'), { passive: true });
+
+function updateBulkDeleteButton() {
+    const n = document.querySelectorAll('.row-select:checked').length;
+    const b = document.getElementById('bulk-delete-btn');
+    if (b) { b.classList.toggle('show', n > 0); b.textContent = n > 1 ? `Deletar selecionados (${n})` : 'Deletar selecionado'; }
+    const all = document.getElementById('select-all'), tot = document.querySelectorAll('.row-select').length;
+    if (all) all.checked = n > 0 && n === tot;
+}
+function toggleAllCheckboxes() {
+    const on = document.getElementById('select-all').checked;
+    document.querySelectorAll('.row-select').forEach(c => c.checked = on);
+    updateBulkDeleteButton();
+}
+function bulkDelete() {
+    const ids = [...document.querySelectorAll('.row-select:checked')].map(c => c.dataset.id);
+    if (!ids.length) return;
+    pedirConfirmacao('Excluir transações', `Excluir ${ids.length} transaç${ids.length > 1 ? 'ões' : 'ão'}? Essa ação não pode ser desfeita.`, 'Excluir', async () => {
+        try { for (const id of ids) await api('/transacoes/deletar', { method: 'DELETE', body: { usuario: state.user, transacao_id: Number(id) } }); await recarregar('Transações excluídas.'); }
+        catch (e) { showToast(e.message, 'error'); }
+    });
+}
+function deleteTransaction(id) {
+    pedirConfirmacao('Excluir transação', 'Tem certeza? Essa ação não pode ser desfeita.', 'Excluir', async () => {
+        try { await api('/transacoes/deletar', { method: 'DELETE', body: { usuario: state.user, transacao_id: Number(id) } }); await recarregar('Transação excluída.'); }
+        catch (e) { showToast(e.message, 'error'); }
+    });
+}
+function editTransaction(id) { const t = state.transactions.find(x => String(x.id) === String(id)); if (t) openTransactionModal(t); }
+
+function openTransactionModal(tx) {
+    const edit = !!(tx && tx.id);
+    abrirModal(edit ? 'Editar transação' : 'Nova transação', `
+        <form id="tx-form" data-id="${edit ? tx.id : ''}">
+            <div class="form-group"><label>Tipo</label>
+                <select id="tx-tipo" onchange="txTipoMudou()"><option value="receita">Receita</option><option value="despesa">Despesa</option></select></div>
+            <div class="form-group"><label>Categoria</label><select id="tx-cat" onchange="txCatMudou()"></select></div>
+            <div class="form-group" id="tx-nova-wrap" style="display:none"><label>Nome da nova categoria</label><input id="tx-nova" maxlength="30" placeholder="Ex: Academia" /></div>
+            <div class="form-group"><label>Valor</label><input id="tx-valor" inputmode="numeric" placeholder="R$ 0,00" oninput="maskCurrency(this)" required /></div>
+            <div class="form-group"><label>Data</label><input type="date" id="tx-data" required onchange="txDataMudou()" /></div>
+            <div class="form-group"><label>Situação</label><select id="tx-status"></select></div>
+            <button type="submit" class="btn-primary" style="width:100%">${edit ? 'Salvar alterações' : 'Adicionar'}</button>
+        </form>`);
+    document.getElementById('tx-tipo').value = edit ? tx.tipo : (state.currentView === 'receitas' ? 'receita' : 'despesa');
+    document.getElementById('tx-data').value = edit ? String(tx.data).slice(0, 10) : hojeISO();
+    if (edit) document.getElementById('tx-valor').value = formatCurrency(tx.valor);
+    txTipoMudou(edit ? tx.categoria : null, edit ? tx.status : null);
+}
+function txTipoMudou(catSel, statusSel) {
+    const tipo = document.getElementById('tx-tipo').value;
+    const lista = state.categorias[tipo] || [];
+    const cats = (catSel && !lista.includes(catSel)) ? [...lista, catSel] : lista;
+    document.getElementById('tx-cat').innerHTML = cats.map(c => `<option>${nxEsc(c)}</option>`).join('') + '<option value="__nova__">+ Nova categoria…</option>';
+    if (catSel) document.getElementById('tx-cat').value = catSel;
+    const ok = tipo === 'receita' ? 'Recebido' : 'Pago', nao = tipo === 'receita' ? 'Não recebido' : 'Não pago';
+    document.getElementById('tx-status').innerHTML = `<option value="pago">${ok}</option><option value="pendente">${nao}</option>`;
+    document.getElementById('tx-status').value = statusSel || computeStatusFromDate(document.getElementById('tx-data').value);
+    txCatMudou();
+}
+function txCatMudou() { document.getElementById('tx-nova-wrap').style.display = document.getElementById('tx-cat').value === '__nova__' ? '' : 'none'; }
+function txDataMudou() { document.getElementById('tx-status').value = computeStatusFromDate(document.getElementById('tx-data').value); }
+
+async function salvarTransacao(form) {
+    const btn = form.querySelector('button[type=submit]'); btn.disabled = true;
+    try {
+        const tipo = form.querySelector('#tx-tipo').value;
+        let categoria = form.querySelector('#tx-cat').value;
+        if (categoria === '__nova__') {
+            const nome = form.querySelector('#tx-nova').value.trim();
+            if (!nome) throw new Error('Digite o nome da nova categoria.');
+            const r = await api('/categorias/criar', { method: 'POST', body: { usuario: state.user, tipo, nome } });
+            categoria = r.nome;
+        }
+        const valor = parseCurrency(form.querySelector('#tx-valor').value);
+        if (valor <= 0) throw new Error('Informe um valor maior que zero.');
+        const dados = { usuario: state.user, tipo, categoria, valor, data: form.querySelector('#tx-data').value, status: form.querySelector('#tx-status').value };
+        const id = form.dataset.id;
+        if (id) await api('/transacoes/atualizar', { method: 'PUT', body: { ...dados, transacao_id: Number(id) } });
+        else await api('/transacoes/criar', { method: 'POST', body: dados });
+        fecharModal(); await recarregar(id ? 'Transação atualizada.' : 'Transação adicionada.');
+    } catch (e) { showToast(e.message, 'error'); btn.disabled = false; }
+}
+
+// ---------- metas ----------
+async function criarMeta(form) {
+    const btn = form.querySelector('button[type=submit]'); btn.disabled = true;
+    try {
+        await api('/metas/criar', { method: 'POST', body: { usuario: state.user, titulo: form.querySelector('#meta-titulo').value.trim(), meta_total: parseCurrency(form.querySelector('#meta-valor').value), anos: parseInt(form.querySelector('#meta-anos').value, 10) } });
+        await recarregar('Meta criada.');
+    } catch (e) { showToast(e.message, 'error'); btn.disabled = false; }
+}
+function editMeta(titulo) {
+    const m = state.metas.find(x => x.titulo === titulo); if (!m) return;
+    abrirModal('Editar meta', `
+        <form id="meta-edit-form" data-antigo="${nxEsc(m.titulo)}">
+            <p class="text-muted" style="margin-bottom:14px">Ao editar, as parcelas já marcadas como guardadas são zeradas.</p>
+            <div class="form-group"><label>Título</label><input id="me-titulo" value="${nxEsc(m.titulo)}" required /></div>
+            <div class="form-group"><label>Valor da meta</label><input id="me-valor" inputmode="numeric" value="${formatCurrency(m.meta_total)}" oninput="maskCurrency(this)" required /></div>
+            <div class="form-group"><label>Em quantos anos?</label><input type="number" id="me-anos" min="1" max="40" value="${m.anos}" required /></div>
+            <button type="submit" class="btn-primary" style="width:100%">Salvar</button>
+        </form>`);
+}
+async function salvarMetaEditada(form) {
+    const btn = form.querySelector('button[type=submit]'); btn.disabled = true;
+    try {
+        await api('/metas/atualizar', { method: 'PUT', body: { usuario: state.user, titulo_antigo: form.dataset.antigo, titulo_novo: form.querySelector('#me-titulo').value.trim(), meta_total: parseCurrency(form.querySelector('#me-valor').value), anos: parseInt(form.querySelector('#me-anos').value, 10) } });
+        fecharModal(); await recarregar('Meta atualizada.');
+    } catch (e) { showToast(e.message, 'error'); btn.disabled = false; }
+}
+function deleteMeta(titulo) {
+    pedirConfirmacao('Excluir meta', `Excluir a meta "${titulo}"?`, 'Excluir', async () => {
+        try { await api('/metas/deletar', { method: 'DELETE', query: { usuario: state.user, titulo } }); await recarregar('Meta excluída.'); }
+        catch (e) { showToast(e.message, 'error'); }
+    });
+}
+async function toggleCofrinho(el) {
+    if (el.classList.contains('loading')) return;
+    el.classList.add('loading');
+    try {
+        const r = await api('/metas/parcela', { method: 'PUT', body: { usuario: state.user, titulo: el.dataset.titulo, indice: Number(el.dataset.index) } });
+        const m = state.metas.find(x => x.titulo === el.dataset.titulo); if (m) m.parcelas = r.parcelas || [];
+        render();
+    } catch (e) { el.classList.remove('loading'); showToast(e.message, 'error'); }
+}
+
+// ---------- conta / perfil ----------
+function toggleAcoesConta() {
+    document.getElementById('acoes-conta-body')?.classList.toggle('open');
+    document.getElementById('acoes-conta-chevron')?.classList.toggle('open');
+}
+function copiarLinkConvite() {
+    navigator.clipboard?.writeText(INVITE_LINK).then(() => showToast('Link copiado.', 'success'), () => showToast('Não foi possível copiar.', 'error'));
+}
+function openPhotoLightbox() {
+    if (!state.userFoto) return;
+    const o = document.createElement('div'); o.className = 'photo-lightbox-overlay'; o.id = 'lightbox-ativo';
+    o.innerHTML = `<button class="photo-lightbox-close" aria-label="Fechar">✕</button><img src="${state.userFoto}" alt="Foto de perfil">`;
+    o.onclick = () => o.remove(); document.body.appendChild(o);
+}
+function reduzirImagem(file, max) {
+    return new Promise((ok, erro) => {
+        const fr = new FileReader();
+        fr.onerror = () => erro(new Error('Não consegui ler a imagem.'));
+        fr.onload = () => {
+            const img = new Image();
+            img.onerror = () => erro(new Error('Arquivo de imagem inválido.'));
+            img.onload = () => {
+                const k = Math.min(1, max / Math.max(img.width, img.height));
+                const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+                c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', 0.85));
+            };
+            img.src = fr.result;
+        };
+        fr.readAsDataURL(file);
+    });
+}
+async function salvarFoto(foto) {
+    await api('/atualizar_foto', { method: 'PUT', body: { usuario: state.user, foto } });
+    state.userFoto = foto; salvarSessao(); render();
+}
+async function removeProfilePhoto() { try { await salvarFoto(''); showToast('Foto removida.', 'success'); } catch (e) { showToast(e.message, 'error'); } }
+function updateProfile() {
+    const partes = (state.userFullName || '').split(' ');
+    abrirModal('Editar nome', `
+        <form id="perfil-form">
+            <div class="form-group"><label>Nome</label><input id="pf-nome" value="${nxEsc(partes[0] || '')}" required /></div>
+            <div class="form-group"><label>Sobrenome</label><input id="pf-sobrenome" value="${nxEsc(partes.slice(1).join(' '))}" required /></div>
+            <button type="submit" class="btn-primary" style="width:100%">Salvar</button>
+        </form>`);
+}
+function abrirAlterarSenha() {
+    abrirModal('Alterar senha', `
+        <form id="senha-form">
+            <div class="form-group"><label>Senha atual</label><input type="password" id="sn-antiga" autocomplete="current-password" required /></div>
+            <div class="form-group"><label>Nova senha</label><input type="password" id="sn-nova" autocomplete="new-password" required /></div>
+            <div class="form-group"><label>Confirmar nova senha</label><input type="password" id="sn-conf" autocomplete="new-password" required /></div>
+            <button type="submit" class="btn-primary" style="width:100%">Atualizar senha</button>
+        </form>`);
+}
+function resetAccount() {
+    pedirConfirmacao('Resetar conta', 'Isso apaga todas as suas transações e metas. Essa ação não pode ser desfeita.', 'Resetar', async () => {
+        try { await api('/reiniciar_conta', { method: 'DELETE', query: { usuario: state.user } }); await recarregar('Conta resetada.'); }
+        catch (e) { showToast(e.message, 'error'); }
+    });
+}
+function deleteAccount() {
+    pedirConfirmacao('Excluir conta', 'Sua conta e todos os seus dados serão apagados para sempre.', 'Excluir conta', async () => {
+        try { await api('/deletar_usuario', { method: 'DELETE', query: { usuario: state.user } }); doLogout(); showToast('Conta excluída.', 'success'); }
+        catch (e) { showToast(e.message, 'error'); }
+    });
+}
+
+// ---------- formulários (delegados: funcionam mesmo depois de redesenhar a tela) ----------
+async function entrar(usuario, senha, btn) {
+    if (btn) btn.disabled = true;
+    try {
+        const r = await api('/login', { method: 'POST', body: { usuario, senha } });
+        aplicarSessao({ usuario: r.access_token, nome: r.nome, foto: r.foto }); salvarSessao();
+        await carregarDados();
+        location.hash = '#/dashboard'; render();
+    } catch (e) { showToast(e.message, 'error'); if (btn) btn.disabled = false; }
+}
+document.addEventListener('submit', async e => {
+    const f = e.target; const btn = f.querySelector('button[type=submit]');
+    const v = id => f.querySelector('#' + id)?.value ?? '';
+    if (f.id === 'login-form') { e.preventDefault(); entrar(v('login-user').trim(), v('login-pass'), btn); }
+    else if (f.id === 'register-form') {
+        e.preventDefault(); btn.disabled = true;
+        try {
+            await api('/criar_conta', { method: 'POST', body: { nome: v('reg-nome'), sobrenome: v('reg-sobrenome'), usuario: v('reg-user'), senha: v('reg-pass') } });
+            showToast('Conta criada!', 'success'); entrar(v('reg-user').trim().toLowerCase(), v('reg-pass'), btn);
+        } catch (er) { showToast(er.message, 'error'); btn.disabled = false; }
+    }
+    else if (f.id === 'forgot-form') {
+        e.preventDefault();
+        if (v('forgot-pass') !== v('forgot-pass-confirm')) return showToast('As senhas não conferem.', 'error');
+        btn.disabled = true;
+        try {
+            await api('/recuperar_senha', { method: 'PUT', body: { usuario: v('forgot-user'), nova_senha: v('forgot-pass') } });
+            showToast('Senha atualizada. Faça login.', 'success'); mostrarAbaLogin('login');
+        } catch (er) { showToast(er.message, 'error'); } btn.disabled = false;
+    }
+    else if (f.id === 'tx-form') { e.preventDefault(); salvarTransacao(f); }
+    else if (f.id === 'meta-form') { e.preventDefault(); criarMeta(f); }
+    else if (f.id === 'meta-edit-form') { e.preventDefault(); salvarMetaEditada(f); }
+    else if (f.id === 'perfil-form') {
+        e.preventDefault(); btn.disabled = true;
+        try {
+            const r = await api('/atualizar_nome_sobrenome', { method: 'PUT', body: { usuario: state.user, nome: v('pf-nome'), sobrenome: v('pf-sobrenome') } });
+            state.userFullName = (r.nome + ' ' + r.sobrenome).trim(); state.userName = r.nome; salvarSessao(); fecharModal(); render(); showToast('Nome atualizado.', 'success');
+        } catch (er) { showToast(er.message, 'error'); btn.disabled = false; }
+    }
+    else if (f.id === 'senha-form') {
+        e.preventDefault();
+        if (v('sn-nova') !== v('sn-conf')) return showToast('As senhas não conferem.', 'error');
+        btn.disabled = true;
+        try { await api('/atualizar_senha', { method: 'PUT', body: { usuario: state.user, senha_antiga: v('sn-antiga'), nova_senha: v('sn-nova') } }); fecharModal(); showToast('Senha atualizada.', 'success'); }
+        catch (er) { showToast(er.message, 'error'); btn.disabled = false; }
+    }
+});
+function mostrarAbaLogin(aba) {
+    document.querySelectorAll('.login-tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === aba));
+    document.getElementById('login-form-container').style.display = aba === 'login' ? '' : 'none';
+    document.getElementById('register-form-container').style.display = aba === 'register' ? '' : 'none';
+    document.getElementById('forgot-form-container').style.display = 'none';
+}
+document.addEventListener('click', e => {
+    const tab = e.target.closest('.login-tabs button'); if (tab) return mostrarAbaLogin(tab.dataset.tab);
+    if (e.target.closest('#forgot-password-link')) {
+        e.preventDefault();
+        ['login-form-container', 'register-form-container'].forEach(i => document.getElementById(i).style.display = 'none');
+        document.getElementById('forgot-form-container').style.display = ''; return;
+    }
+    if (e.target.closest('#forgot-back-link')) { e.preventDefault(); mostrarAbaLogin('login'); }
+});
+document.addEventListener('change', async e => {
+    if (e.target.id !== 'foto-input') return;
+    const f = e.target.files[0]; if (!f) return;
+    try { await salvarFoto(await reduzirImagem(f, 300)); showToast('Foto atualizada.', 'success'); } catch (er) { showToast(er.message, 'error'); }
+});
+
+// ---------- instalar app (PWA) ----------
+let _instalar = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); _instalar = e; });
+document.getElementById('pwa-install-btn')?.addEventListener('click', async () => {
+    if (_instalar) { _instalar.prompt(); await _instalar.userChoice; _instalar = null; }
+    else showToast('No menu do navegador, escolha "Adicionar à tela inicial" ou "Instalar app".', 'info');
+});
+if (window.matchMedia('(display-mode: standalone)').matches) document.getElementById('pwa-install-btn')?.setAttribute('hidden', '');
+
+// ---------- cabeçalho ----------
+document.getElementById('sidebar-logout')?.addEventListener('click', doLogout);
+document.getElementById('menu-toggle')?.addEventListener('click', e => { e.stopPropagation(); document.getElementById('sidebar').classList.toggle('open'); });
+document.addEventListener('click', e => { if (!e.target.closest('#sidebar') && !e.target.closest('#menu-toggle')) document.getElementById('sidebar')?.classList.remove('open'); });
+
+// ---------- início ----------
+async function iniciar() {
+    state.theme = localStorage.getItem(THEME_KEY) || 'light';
+    document.documentElement.setAttribute('data-theme', state.theme);
+    let s = null; try { s = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch (e) { }
+    if (!s || !s.usuario) { render(); return; }
+    aplicarSessao(s);
+    try { await carregarDados(); render(); }
+    catch (e) {
+        document.getElementById('view-container').innerHTML = `<div style="text-align:center;padding:40px 20px;">
+            <p style="color:var(--color-danger);margin-bottom:16px">${nxEsc(e.message)}</p>
+            <button class="btn-primary" onclick="location.reload()">Tentar de novo</button>
+            <button class="btn-secondary" style="margin-left:8px" onclick="doLogout()">Sair</button></div>`;
+    }
+}
+
+
+// ============================================================================
+//  TELAS (Dashboard, Transações, Planejamento, Relatórios, Ajustes, Login)
+// ============================================================================
 // Paleta dos gráficos combinando com o verde petróleo
 if (typeof CHART_COLORS !== 'undefined') {
     CHART_COLORS.splice(0, CHART_COLORS.length,
@@ -610,13 +1121,17 @@ function renderDoughnutChart(canvasId, legendId, totals, key, chartsObj) {
 })();
 
 
+
+
+// ============================================================================
+//  MÓDULO VEÍCULO (usa a API de carros)
+// ============================================================================
 // ========================================
 // NEXUS — MÓDULO VEÍCULO (usa a API do módulo_carro)
-// Carregue DEPOIS do layout.js. Para apontar a API para outro endereço:
-//   window.CARRO_API = 'https://sua-api.com';   (antes deste arquivo)
+// O endereço da API vem de CARRO_API_URL / API_URL, no topo do arquivo.
 // ========================================
 const VEI = { carros: [], sel: null, gastos: [], fixos: [], media: null, erro: '' };
-const veiApi = () => (window.CARRO_API ?? (typeof API_URL !== 'undefined' ? API_URL : '')).replace(/\/$/, '');
+const veiApi = () => String(CARRO_API_URL || API_URL).replace(/\/$/, '');
 const veiMoney = v => (typeof formatCurrency === 'function' ? formatCurrency(Number(v) || 0) : 'R$ ' + (Number(v) || 0).toFixed(2));
 const veiEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const veiData = iso => (iso || '').split('-').reverse().join('/');
@@ -731,7 +1246,7 @@ async function veiCarregar() {
 }
 function veiDesenhar() {
     const box = document.getElementById('view-container');
-    if (box && location.hash.startsWith('#/veiculo')) box.innerHTML = renderVeiculo();
+    if (box && state.currentView === 'veiculo') box.innerHTML = renderVeiculo();
 }
 function veiMsg(t) { VEI.erro = t; const el = document.getElementById('vei-msg'); if (el) el.textContent = t; }
 const veiVal = id => (document.getElementById(id)?.value || '').trim();
@@ -759,14 +1274,6 @@ function veiSalvarFixo() {
 }
 function veiApagarFixo(tipo, ano) { veiAcao(() => veiFetch(`/carros/${VEI.sel}/custos-fixos/${encodeURIComponent(tipo)}/${ano}`, { method: 'DELETE' })); }
 
-// Entrada na tela: quando a rota for #/veiculo, desenha e carrega os dados
-function veiEntrar() {
-    if (!location.hash.startsWith('#/veiculo')) return;
-    setTimeout(() => {
-        document.querySelectorAll('.nav-item').forEach(a => a.classList.toggle('active', a.dataset.view === 'veiculo'));
-        veiDesenhar();
-        veiCarregar();
-    }, 0);
-}
-window.addEventListener('hashchange', veiEntrar);
-window.addEventListener('load', veiEntrar);
+
+// Começa o app
+iniciar();
