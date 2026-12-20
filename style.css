@@ -104,7 +104,12 @@ h3 { font-size: 1.05rem; font-weight: 600; }
 /* ---------- tela de login: imagem fundo_login.png ocupando 100% da tela ---------- */
 body.auth-mode { background: var(--chrome); }
 body.auth-mode #main-header { display: none; }
-body.auth-mode #main-content { min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px; background: url(fundo_login.png) center / cover no-repeat, var(--chrome); }
+body.auth-mode #main-content { position: relative; isolation: isolate; min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+/* Imagem inteira, sem corte nem zoom: ela se ajusta ao tamanho da tela (contain).
+   Atrás dela, uma cópia desfocada preenche as sobras, então não aparecem faixas vazias. */
+body.auth-mode #main-content::before, body.auth-mode #main-content::after { content: ""; position: fixed; inset: 0; pointer-events: none; }
+body.auth-mode #main-content::before { z-index: -2; background: url(fundo_login.png) center / cover no-repeat, var(--chrome); filter: blur(28px) brightness(.85); transform: scale(1.1); }
+body.auth-mode #main-content::after { z-index: -1; background: url(fundo_login.png) center / contain no-repeat; }
 body.auth-mode #main-content > .view { width: 100%; }
 
 /* ---------- cabeçalhos de página, perfil, cards ---------- */
